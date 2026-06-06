@@ -1,83 +1,39 @@
-# ============================================================
-#   CONSUMIDOR AUDITORÍA - E-Commerce Simulado con RabbitMQ
-#   Archivo: consumidor_auditoria.py
-#   Rol: Registra TODOS los eventos del sistema (Topic Exchange)
-# ============================================================
+import threading
+import logging
+from core.config import RABBITMQ_HOST, RABBITMQ_PORT, RABBITMQ_USER, RABBITMQ_PASSWORD, API_PORT
+from infrastructure.sqlite_repository import SQLiteAuditRepository
+from infrastructure.rabbitmq_broker import RabbitMQBroker
+from infrastructure.web_server import FlaskWebServer
+from usecases.audit_usecase import AuditUseCase
 
-import pika
-from datetime import datetime
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-# ------------------------------------------------------------
-# CONEXIÓN AL BROKER
-# ------------------------------------------------------------
-conexion = pika.BlockingConnection(pika.ConnectionParameters('localhost'))
-canal = conexion.channel()
-
-# ------------------------------------------------------------
-# DECLARAR EL TOPIC EXCHANGE
-# ------------------------------------------------------------
-canal.exchange_declare(exchange='ecommerce_logs', exchange_type='topic')
-
-# ------------------------------------------------------------
-# COLA EXCLUSIVA — Topic Exchange con patrón amplio
-# El patrón "ecommerce.#" captura absolutamente todo:
-#   ecommerce.compra.exito
-#   ecommerce.pago.error
-#   ecommerce.envio.info  ... etc.
-# ------------------------------------------------------------
-resultado      = canal.queue_declare(queue='', exclusive=True)
-cola_auditoria = resultado.method.queue
-
-canal.queue_bind(
-    exchange='ecommerce_logs',
-    queue=cola_auditoria,
-    routing_key='ecommerce.#'
+# Instantiate infrastructure components (adapters)
+repository = SQLiteAuditRepository()
+broker = RabbitMQBroker(
+    host=RABBITMQ_HOST,
+    port=RABBITMQ_PORT,
+    user=RABBITMQ_USER,
+    password=RABBITMQ_PASSWORD
 )
 
-# ------------------------------------------------------------
-# CALLBACK — Registrar y clasificar cada evento
-# ------------------------------------------------------------
-def registrar_auditoria(ch, method, properties, body):
-    timestamp   = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    mensaje     = body.decode()
-    routing_key = method.routing_key
+# Instantiate the usecase and inject dependencies
+usecase = AuditUseCase(repository=repository, broker=broker)
 
-    # Clasificar por nivel de severidad según la routing key
-    if 'error' in routing_key:
-        nivel  = "!!! ERROR  "
-        borde  = "!" * 55
-    elif 'warning' in routing_key:
-        nivel  = "  * WARNING"
-        borde  = "*" * 55
-    else:
-        nivel  = "    INFO   "
-        borde  = "-" * 55
+# Function to run message consumption in a background thread
+def run_consumption_loop():
+    logger.info("Initializing Audit Queue consumption...")
+    usecase.execute_consumption()
 
-    print(f"\n{borde}")
-    print(f"  [AUDITORÍA | {nivel}]  {timestamp}")
-    print(f"{borde}")
-    print(f"  Ruta    : {routing_key}")
-    print(f"  Mensaje : {mensaje}")
-    print(f"{borde}")
+# Spawn background thread for RabbitMQ
+consumption_thread = threading.Thread(target=run_consumption_loop)
+consumption_thread.daemon = True
+consumption_thread.start()
 
-# ------------------------------------------------------------
-# SUSCRIPCIÓN A LA COLA
-# ------------------------------------------------------------
-canal.basic_consume(
-    queue=cola_auditoria,
-    on_message_callback=registrar_auditoria,
-    auto_ack=True
-)
+# Instantiate and start the API web server in the main thread
+web_server = FlaskWebServer(repository=repository, port=API_PORT)
 
-# ------------------------------------------------------------
-# INICIO DE ESCUCHA
-# ------------------------------------------------------------
-print("=" * 55)
-print("   CONSUMIDOR AUDITORÍA ACTIVO")
-print("=" * 55)
-print("  Exchange : ecommerce_logs  (topic)")
-print("  Patrón   : ecommerce.#  (captura todo)")
-print("\n  Esperando mensajes... (Ctrl+C para salir)")
-print("=" * 55)
-
-canal.start_consuming()
+if __name__ == '__main__':
+    logger.info("Starting Audit Service...")
+    web_server.run()
