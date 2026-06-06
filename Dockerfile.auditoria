@@ -1,0 +1,6 @@
+FROM python:3.10-slim
+WORKDIR /app
+RUN pip install --no-cache-dir pika flask
+COPY . .
+EXPOSE 5000
+CMD ["python", "Consumidor_Auditoria.py"]

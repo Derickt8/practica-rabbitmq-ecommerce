@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: ecommerce-rabbitmq
+    ports:
+      - "${RABBITMQ_PORT}:5672"
+      - "15672:15672"
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  consumidor_auditoria:
+    build:
+      context: .
+      dockerfile: Dockerfile.auditoria
+    container_name: ecommerce-consumidor-auditoria
+    ports:
+      - "${API_PORT}:${API_PORT}"
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  consumidor_operativo:
+    build:
+      context: .
+      dockerfile: Dockerfile.operativo
+    container_name: ecommerce-consumidor-operativo
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  productor_tienda:
+    build:
+      context: .
+      dockerfile: Dockerfile.productor
+    container_name: ecommerce-productor-tienda
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
