@@ -1,8 +1,4 @@
-# E-Commerce RabbitMQ Microservices - Senior Clean Architecture
-
-This project is a senior-level, modular, and SOLID-compliant simulation of an e-commerce platform using RabbitMQ for asynchronous microservices communication and SQLite databases for persistence. It features an interactive console CLI (`menu.py`) for triggering multiple use cases, managing configurations without default credentials, and reading from the databases.
-
----
+# E-Commerce RabbitMQ Microservices 
 
 ## Directory Structure
 
